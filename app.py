@@ -114,8 +114,8 @@ else:
         else:
             st.success("No reminders for today! 🎉")
         
-        # Recent activity
-        st.subheader("📊 Quick Stats")
+        # Quick stats table
+        st.subheader("📊 Attendance Snapshot")
         if subjects:
             data = []
             for s in subjects:
@@ -137,7 +137,7 @@ else:
                     st.success(f"✅ Added {subject_name}")
                     st.rerun()
         
-        # View subjects and mark attendance
+        # View subjects
         subjects = db.get_subjects(st.session_state.user_id)
         if not subjects:
             st.info("No subjects yet. Add one above!")
@@ -146,15 +146,12 @@ else:
                 with st.container():
                     st.markdown(f"### 📖 {subject['subject_name']}")
                     
-                    col1, col2, col3, col4 = st.columns([1,1,1,2])
-                    
+                    # Display stats
+                    col1, col2, col3 = st.columns([1,1,2])
                     with col1:
-                        st.write(f"**Total Classes:** {subject['total_classes']}")
-                    
-                    with col2:
+                        st.write(f"**Total:** {subject['total_classes']}")
                         st.write(f"**Attended:** {subject['attended_classes']}")
-                    
-                    with col3:
+                    with col2:
                         percent = db.calculate_attendance_percentage(subject)
                         if percent >= 75:
                             st.success(f"**Attendance:** {percent:.1f}% ✅")
@@ -163,19 +160,52 @@ else:
                         else:
                             st.error(f"**Attendance:** {percent:.1f}% ❌")
                     
-                    with col4:
-                        # Mark attendance button
-                        with st.popover("✅ Mark Attendance"):
+                    # Buttons
+                    with col3:
+                        # Mark Attendance Button
+                        with st.popover("✅ Mark Today's Attendance"):
                             present = st.radio("Were you present?", ["Yes", "No"], key=f"radio_{subject['id']}")
                             if st.button("Submit", key=f"submit_{subject['id']}"):
                                 db.mark_attendance(subject['id'], 1 if present == "Yes" else 0)
                                 st.success("Attendance marked!")
                                 st.rerun()
-                    
-                    # Bunk calculator
-                    if st.button(f"🔢 Calculate Bunks", key=f"bunk_{subject['id']}"):
-                        result = db.get_bunk_prediction(subject)
-                        st.info(result)
+                        
+                        # Medical/Event Leave Button
+                        with st.popover("🏥 Medical/Event Leave"):
+                            st.write("**📋 Attendance Adjustments**")
+                            adj_type = st.selectbox(
+                                "Adjustment Type",
+                                ["Medical Leave", "College Event", "Teacher Leave", "Holiday"],
+                                key=f"adj_type_{subject['id']}"
+                            )
+                            start_date = st.date_input("Start Date", key=f"start_{subject['id']}")
+                            end_date = st.date_input("End Date", key=f"end_{subject['id']}")
+                            reason = st.text_input("Reason", key=f"reason_{subject['id']}")
+                            
+                            counts_as_present = adj_type in ["Medical Leave", "College Event"]
+                            if counts_as_present:
+                                st.info("✅ Counts as PRESENT")
+                            else:
+                                st.warning("⚠️ Does NOT count as present")
+                            
+                            if st.button("Add Adjustment", key=f"add_adj_{subject['id']}"):
+                                adj_type_db = adj_type.lower().replace(" ", "_")
+                                db.add_attendance_adjustment(
+                                    st.session_state.user_id,
+                                    subject['id'],
+                                    adj_type_db,
+                                    start_date.isoformat(),
+                                    end_date.isoformat(),
+                                    reason,
+                                    1 if counts_as_present else 0
+                                )
+                                st.success("✅ Adjustment added!")
+                                st.rerun()
+                        
+                        # Bunk Calculator
+                        if st.button(f"🔢 Bunk Calculator", key=f"bunk_{subject['id']}"):
+                            result = db.get_bunk_prediction(subject)
+                            st.info(result)
                     
                     st.divider()
 
@@ -222,7 +252,7 @@ else:
                             st.write(f"📚 {a['subject_name']}")
                             st.write(f"📅 Deadline: {a['deadline']} ({days_left})")
                         with col2:
-                            if st.button(f"✅ Mark Complete", key=f"complete_{a['id']}"):
+                            if st.button(f"✅ Complete", key=f"complete_{a['id']}"):
                                 db.update_assignment_status(a['id'], "completed")
                                 st.rerun()
                         with col3:
@@ -252,6 +282,7 @@ else:
     elif menu == "Exams":
         st.header("📚 Exam Schedule")
         
+        # Add new exam
         with st.expander("➕ Add New Exam"):
             subjects = db.get_subjects(st.session_state.user_id)
             if not subjects:
@@ -272,12 +303,13 @@ else:
                         st.success("✅ Exam added!")
                         st.rerun()
         
+        # View exams
         tab1, tab2 = st.tabs(["📅 Upcoming Exams", "📜 Past Exams"])
         
         with tab1:
             exams = db.get_exams(st.session_state.user_id, "upcoming")
             if not exams:
-                st.success("No upcoming exams! Enjoy your break! 🎉")
+                st.success("No upcoming exams! 🎉")
             else:
                 for e in exams:
                     days_left = db.days_until_exam(e['exam_date'])
@@ -306,6 +338,7 @@ else:
         st.header("📖 Library Records")
         st.caption("📋 Rules: 14-day issue period | ₹2 fine per day late")
         
+        # Borrow new book
         with st.expander("➕ Borrow New Book"):
             with st.form("borrow_book"):
                 book_title = st.text_input("Book Title")
@@ -320,6 +353,7 @@ else:
                         st.success("✅ Book added!")
                         st.rerun()
         
+        # Tabs for borrowed, returned, fines
         tab1, tab2, tab3 = st.tabs(["📖 Borrowed", "📜 Returned", "💰 Fines"])
         
         with tab1:
@@ -343,13 +377,12 @@ else:
                             else:
                                 st.success(f"✅ {days_left} days remaining")
                         with col3:
-                            if st.button(f"Return", key=f"return_{b['id']}"):
-                                if fine > 0:
-                                    st.warning(f"Fine of ₹{fine:.2f} to be paid")
-                                    if st.button(f"Pay ₹{fine:.2f} and Return", key=f"pay_{b['id']}"):
-                                        db.return_book(b['id'])
-                                        st.rerun()
-                                else:
+                            if fine > 0:
+                                if st.button(f"Pay ₹{fine:.2f} & Return", key=f"pay_{b['id']}"):
+                                    db.return_book(b['id'])
+                                    st.rerun()
+                            else:
+                                if st.button(f"Return", key=f"return_{b['id']}"):
                                     db.return_book(b['id'])
                                     st.rerun()
                         st.divider()
@@ -378,6 +411,7 @@ else:
     elif menu == "Reminders":
         st.header("⏰ Reminder Alerts")
         
+        # Add custom reminder
         with st.expander("➕ Add Custom Reminder"):
             with st.form("add_reminder"):
                 title = st.text_input("Reminder Title")
@@ -391,12 +425,14 @@ else:
                         st.success("✅ Reminder added!")
                         st.rerun()
         
+        # Auto-generate reminders button
         with st.expander("🔄 Auto-Generate Reminders"):
             if st.button("Check Deadlines"):
                 db.check_upcoming_deadlines(st.session_state.user_id)
                 st.success("Reminders generated for upcoming deadlines!")
                 st.rerun()
         
+        # Tabs for pending and completed reminders
         tab1, tab2 = st.tabs(["⏳ Pending", "✅ Completed"])
         
         with tab1:
